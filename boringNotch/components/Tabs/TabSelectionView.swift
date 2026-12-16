@@ -28,6 +28,9 @@ func notchTabs() -> [TabModel] {
     if TowerModel.tabEnabled {
         list.append(TabModel(label: "Tower", icon: "hub.tower", view: .tower, asset: true))
     }
+    if HubVolumeMixer.tabEnabled {
+        list.append(TabModel(label: "Volume", icon: "hub.speaker", view: .volume, asset: true))
+    }
     return list
 }
 

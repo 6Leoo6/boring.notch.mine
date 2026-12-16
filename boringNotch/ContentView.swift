@@ -672,6 +672,8 @@ struct ContentView: View {
                         ShelfView()
                     case .tower:
                         TowerView()
+                    case .volume:
+                        HubVolumeView()
                     }
                 }
                 .transition(

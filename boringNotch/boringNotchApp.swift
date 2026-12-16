@@ -345,6 +345,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         HubHelper.registerIfEmbedded()
+        // hub volume: listen from launch, so caps hold and changes reach the helper.
+        if HubHelper.isEmbedded { HubVolume.shared.start() }
 
         NotificationCenter.default.addObserver(
             self,

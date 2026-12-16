@@ -29,6 +29,8 @@ public enum NotchViews {
     case shelf
     /// Remote wake for the tower (hub D-145); only with the hub helper embedded.
     case tower
+    /// The other devices' volume (hub docs/VOLUME.md); only with the hub helper embedded.
+    case volume
 }
 
 public enum ShelfPanel: String, Defaults.Serializable {

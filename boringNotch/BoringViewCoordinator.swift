@@ -271,10 +271,11 @@ class BoringViewCoordinator: ObservableObject {
 
     func toggleSneakPeek(
         status: Bool, type: SneakContentType, duration: TimeInterval = 1.5, value: CGFloat = 0,
-        icon: String = ""
+        icon: String = "", force: Bool = false
     ) {
         sneakPeekDuration = duration
-        if type != .music && type != .hub && type != .dictation && type != .live {
+        // `force`: a change macOS draws no HUD for (the hub's remote volume), shown anyway.
+        if type != .music && type != .hub && type != .dictation && type != .live && !force {
             // close()
             if !Defaults[.hudReplacement] {
                 return
