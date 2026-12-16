@@ -89,6 +89,13 @@ enum AgentBridgeRouter {
         case "screen.capture.sources": return try await screenCaptureSources()
         case "screen.capture.start": return try await screenCaptureStart(args)
         case "screen.capture.stop": return try screenCaptureStop(args)
+        case "volume.status": return try await volumeStatus()
+        case "volume.set": return try await volumeSet(args)
+        case "volume.output": return try await volumeOutput(args)
+        case "volume.notify": return try await volumeNotify(args)
+        #if DEBUG
+        case "debug.volume_render": return await debugVolumeRender(args)
+        #endif
         default: throw BridgeError("Unknown op \(op)")
         }
     }
@@ -97,6 +104,98 @@ enum AgentBridgeRouter {
         (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]))
             ?? Data(#"{"ok":false,"error":"Response was not encodable"}"#.utf8)
     }
+
+    // MARK: - volume (hub docs/VOLUME.md)
+
+    /// The helper forwards other devices' volume calls here; `HubVolume` owns CoreAudio.
+    @MainActor
+    private static func volumeStatus() throws -> Payload {
+        try codable(HubVolume.shared.status)
+    }
+
+    @MainActor
+    private static func volumeSet(_ args: Args) throws -> Payload {
+        guard let channel = args.string("channel"), !channel.isEmpty else {
+            throw BridgeError("channel is required (main or mic)", code: "invalid_params")
+        }
+        func number(_ key: String) throws -> Double? {
+            guard let raw = args.raw[key], !(raw is NSNull) else { return nil }
+            guard let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else {
+                throw BridgeError("\(key) must be a number", code: "invalid_params")
+            }
+            return n.doubleValue
+        }
+        var mute: HubRPC.VolumeSetParamsMute?
+        if let raw = args.raw["mute"], !(raw is NSNull) {
+            guard let m = (raw as? String).flatMap(HubRPC.VolumeSetParamsMute.init(rawValue:)) else {
+                throw BridgeError("mute must be on, off or toggle", code: "invalid_params")
+            }
+            mute = m
+        }
+        do {
+            return try codable(HubVolume.shared.set(
+                channel: channel, level: try number("level"), delta: try number("delta"),
+                mute: mute, cap: try number("cap")))
+        } catch let failure as HubVolume.Failure {
+            throw BridgeError(failure.message, code: failure.code)
+        }
+    }
+
+    @MainActor
+    private static func volumeOutput(_ args: Args) throws -> Payload {
+        guard let id = args.string("id"), !id.isEmpty else { throw BridgeError("id is required", code: "invalid_params") }
+        do {
+            return try codable(HubVolume.shared.setOutput(id: id))
+        } catch let failure as HubVolume.Failure {
+            throw BridgeError(failure.message, code: failure.code)
+        }
+    }
+
+    /// Another device's volume changes; the helper forwards them with `source` set to the
+    /// device that sent them (a call without one isn't from the mesh and changes nothing).
+    @MainActor
+    private static func volumeNotify(_ args: Args) throws -> Payload {
+        var fields = args.raw
+        let source = fields.removeValue(forKey: "source") as? String ?? ""
+        guard let params = HubVolumeJSON.decode(HubRPC.VolumeNotifyParams.self, fields) else {
+            throw BridgeError("volume.notify takes {status?, channels?, revision?}", code: "invalid_params")
+        }
+        guard !source.isEmpty else { return Payload(value: ["published": 0]) }
+        return Payload(value: ["published": HubVolumeMixer.shared.notify(params, source: source)])
+    }
+
+    #if DEBUG
+    /// The Volume tab drawn off screen, plus the state behind it; `open` opens the notch on it.
+    @MainActor
+    private static func debugVolumeRender(_ args: Args) -> Payload {
+        if args.raw["fake"] as? Bool == true { HubVolumeMixer.shared.useFakes() }
+        if args.raw["open"] as? Bool == true, let delegate = NSApp.delegate as? AppDelegate {
+            BoringViewCoordinator.shared.currentView = .volume
+            delegate.vm.open()
+        }
+        let view = HubVolumeView()
+            .frame(width: 640, height: 140)
+            .background(Color.black)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        let mixer = HubVolumeMixer.shared
+        var out: [String: Any] = [
+            "tab_enabled": HubVolumeMixer.tabEnabled,
+            "problem": mixer.problem.map { "\($0)" } ?? NSNull(),
+            "remotes": mixer.remotes.map { r -> [String: Any] in
+                ["id": r.id, "online": r.online, "problem": r.problem ?? NSNull(),
+                 "level": r.main?.level ?? NSNull(), "muted": r.main?.muted ?? NSNull(),
+                 "outputs": r.status?.outputs.count ?? 0, "revision": r.status?.revision ?? NSNull()]
+            },
+            "peek": BoringViewCoordinator.shared.sneakPeek.show ? "\(BoringViewCoordinator.shared.sneakPeek.type)" as Any : NSNull(),
+        ]
+        if let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
+            out["png_base64"] = png.base64EncodedString()
+        }
+        return Payload(value: out)
+    }
+    #endif
 
     // MARK: - hubcast (screen.capture.*, hub docs/SCREEN.md)
 

@@ -43,6 +43,7 @@ public enum HubRPC {
         case hubSend = "hub.send"
         case jobList = "job.list"
         case jobLogs = "job.logs"
+        case logsTail = "logs.tail"
         case macCamera = "mac.camera"
         case macLock = "mac.lock"
         case macScreen = "mac.screen"
@@ -89,6 +90,10 @@ public enum HubRPC {
         case transferSends = "transfer.sends"
         case transferStatus = "transfer.status"
         case urlOpen = "url.open"
+        case volumeNotify = "volume.notify"
+        case volumeOutput = "volume.output"
+        case volumeSet = "volume.set"
+        case volumeStatus = "volume.status"
         case wifiFollow = "wifi.follow"
         case wifiJoin = "wifi.join"
         case wifiState = "wifi.state"
@@ -131,6 +136,7 @@ public enum HubRPC {
             case .hubSend: return "hub"
             case .jobList: return "job"
             case .jobLogs: return "job"
+            case .logsTail: return "logs"
             case .macCamera: return "mac"
             case .macLock: return "mac"
             case .macScreen: return "mac"
@@ -177,6 +183,10 @@ public enum HubRPC {
             case .transferSends: return "transfer"
             case .transferStatus: return "transfer"
             case .urlOpen: return "url"
+            case .volumeNotify: return "volume"
+            case .volumeOutput: return "volume"
+            case .volumeSet: return "volume"
+            case .volumeStatus: return "volume"
             case .wifiFollow: return "wifi"
             case .wifiJoin: return "wifi"
             case .wifiState: return "wifi"
@@ -198,6 +208,8 @@ public enum HubRPC {
         case transferFailed = "transfer.failed"
         case transferProgress = "transfer.progress"
         case transferStarted = "transfer.started"
+        case volumeChanged = "volume.changed"
+        case volumeLayout = "volume.layout"
         case wifiChanged = "wifi.changed"
         case wifiHotspot = "wifi.hotspot"
 
@@ -211,6 +223,8 @@ public enum HubRPC {
             case .transferFailed: return "transfer"
             case .transferProgress: return "transfer"
             case .transferStarted: return "transfer"
+            case .volumeChanged: return "volume"
+            case .volumeLayout: return "volume"
             case .wifiChanged: return "wifi"
             case .wifiHotspot: return "wifi"
             }
@@ -400,6 +414,14 @@ public enum HubRPC {
         case server = "server"
     }
 
+    /// The device's kind, bound to the code (D-179: peer allow-lists trust it): hub.register with another kind is refused. Optional for an id already paired (its kind is kept); required for a new id.
+    public enum HubPairCodeParamsKind: String, Codable, CaseIterable, Hashable, Sendable {
+        case tower = "tower"
+        case mac = "mac"
+        case phone = "phone"
+        case server = "server"
+    }
+
     public enum JobListParamsTarget: String, Codable, CaseIterable, Hashable, Sendable {
         case tower = "tower"
         case server = "server"
@@ -408,6 +430,14 @@ public enum HubRPC {
     public enum JobTarget: String, Codable, CaseIterable, Hashable, Sendable {
         case tower = "tower"
         case server = "server"
+    }
+
+    /// Minimum level (default debug: everything).
+    public enum LogsTailParamsLevel: String, Codable, CaseIterable, Hashable, Sendable {
+        case debug = "debug"
+        case info = "info"
+        case warn = "warn"
+        case error = "error"
     }
 
     public enum MacCameraParamsMode: String, Codable, CaseIterable, Hashable, Sendable {
@@ -587,6 +617,30 @@ public enum HubRPC {
     public enum UrlOpenResultResult: String, Codable, CaseIterable, Hashable, Sendable {
         case opened = "opened"
         case notified = "notified"
+    }
+
+    /// main: the device's main output (the phone: its media stream). stream: another fixed OS stream (the phone's ring, alarm, notification, call). app: one application's playback (the tower's PipeWire streams, id app:<key>). input: the default mic (id mic).
+    public enum VolumeChannelKind: String, Codable, CaseIterable, Hashable, Sendable {
+        case main = "main"
+        case stream = "stream"
+        case app = "app"
+        case input = "input"
+    }
+
+    public enum VolumeOutputKind: String, Codable, CaseIterable, Hashable, Sendable {
+        case speakers = "speakers"
+        case headphones = "headphones"
+        case bluetooth = "bluetooth"
+        case hdmi = "hdmi"
+        case network = "network"
+        case other = "other"
+    }
+
+    /// Absent = unchanged. (The spec's muted/toggle_mute booleans: an optional boolean can't tell false from absent in the generated Go types, so one enum carries all three.)
+    public enum VolumeSetParamsMute: String, Codable, CaseIterable, Hashable, Sendable {
+        case on = "on"
+        case off = "off"
+        case toggle = "toggle"
     }
 
     /// saved: read from the contributor's own store (tower NetworkManager, Mac Keychain after the owner's prompt); qr: Android Share network / WIFI: QR; typed.
@@ -1755,13 +1809,17 @@ public enum HubRPC {
     public struct HubPairCodeParams: Codable, Hashable, Sendable {
         /// Id the device will have, e.g. tower, mac, phone.
         public var deviceId: String
+        /// The device's kind, bound to the code (D-179: peer allow-lists trust it): hub.register with another kind is refused. Optional for an id already paired (its kind is kept); required for a new id.
+        public var kind: HubPairCodeParamsKind?
 
-        public init(deviceId: String) {
+        public init(deviceId: String, kind: HubPairCodeParamsKind? = nil) {
             self.deviceId = deviceId
+            self.kind = kind
         }
 
         enum CodingKeys: String, CodingKey {
             case deviceId = "device_id"
+            case kind
         }
     }
 
@@ -1950,6 +2008,69 @@ public enum HubRPC {
         enum CodingKeys: String, CodingKey {
             case app
             case iconHash = "icon_hash"
+        }
+    }
+
+    public struct LogComponent: Codable, Hashable, Sendable {
+        /// Bytes on disk, every rotation together.
+        public var bytes: Int64
+        /// File stem, e.g. towerbridge (towerbridge.jsonl, .1, .2.gz ...).
+        public var name: String
+
+        public init(bytes: Int64, name: String) {
+            self.bytes = bytes
+            self.name = name
+        }
+    }
+
+    public struct LogsTailParams: Codable, Hashable, Sendable {
+        /// Only this component: a log file's name without .jsonl (towerbridge, hub, notch, hub-send ...) or, when no file has that name, lines whose comp field equals it (a towerbridge module: transfer, peer, blob ...). Default: every file.
+        public var component: String?
+        /// Only lines containing this text (case-sensitive, on the raw line).
+        public var contains: String?
+        /// Minimum level (default debug: everything).
+        public var level: LogsTailParamsLevel?
+        /// Most bytes of lines returned, the newest kept: 1..1048576, default 262144.
+        public var maxBytes: Int64?
+        /// Most lines returned, the newest kept: 1..5000, default 500.
+        public var maxLines: Int64?
+        /// Only lines at or after this time.
+        public var since: String?
+
+        public init(component: String? = nil, contains: String? = nil, level: LogsTailParamsLevel? = nil, maxBytes: Int64? = nil, maxLines: Int64? = nil, since: String? = nil) {
+            self.component = component
+            self.contains = contains
+            self.level = level
+            self.maxBytes = maxBytes
+            self.maxLines = maxLines
+            self.since = since
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case component
+            case contains
+            case level
+            case maxBytes = "max_bytes"
+            case maxLines = "max_lines"
+            case since
+        }
+    }
+
+    public struct LogsTailResult: Codable, Hashable, Sendable {
+        /// Every log file name (without .jsonl) in the folder(s), with the bytes its files take on disk.
+        public var components: [LogComponent]
+        /// The answering device's id.
+        public var device: String
+        /// Raw JSON lines, oldest first: {"t","dev","comp","lvl","msg", ...attrs} (D-179).
+        public var entries: [String]
+        /// More lines matched than max_lines / max_bytes allowed; the oldest were left out.
+        public var truncated: Bool
+
+        public init(components: [LogComponent], device: String, entries: [String], truncated: Bool) {
+            self.components = components
+            self.device = device
+            self.entries = entries
+            self.truncated = truncated
         }
     }
 
@@ -3535,6 +3656,8 @@ public enum HubRPC {
         public var device: String
         /// failed/retrying: why, for the user.
         public var error: String?
+        /// State hashing: bytes of the file hashed so far (the sha256 is the transfer id, computed before the first byte is sent); size once hashed.
+        public var hashedBytes: Int64?
         /// completed only.
         public var item: ShelfPutResult?
         public var name: String
@@ -3548,10 +3671,11 @@ public enum HubRPC {
         public var state: TransferSendState
         public var updated: String
 
-        public init(code: String? = nil, device: String, error: String? = nil, item: ShelfPutResult? = nil, name: String, path: TransferSendInfoPath? = nil, sendId: String, sentBytes: Int64, size: Int64, started: String, state: TransferSendState, updated: String) {
+        public init(code: String? = nil, device: String, error: String? = nil, hashedBytes: Int64? = nil, item: ShelfPutResult? = nil, name: String, path: TransferSendInfoPath? = nil, sendId: String, sentBytes: Int64, size: Int64, started: String, state: TransferSendState, updated: String) {
             self.code = code
             self.device = device
             self.error = error
+            self.hashedBytes = hashedBytes
             self.item = item
             self.name = name
             self.path = path
@@ -3567,6 +3691,7 @@ public enum HubRPC {
             case code
             case device
             case error
+            case hashedBytes = "hashed_bytes"
             case item
             case name
             case path
@@ -3609,14 +3734,18 @@ public enum HubRPC {
     }
 
     public struct TransferSendsParams: Codable, Hashable, Sendable {
+        /// With send_id: cancel that send (the receiver's partial is cancelled too); its state becomes cancelled. A finished send is left as it is. invalid_params without send_id (D-176).
+        public var cancel: Bool?
         /// Only this send (default: all).
         public var sendId: String?
 
-        public init(sendId: String? = nil) {
+        public init(cancel: Bool? = nil, sendId: String? = nil) {
+            self.cancel = cancel
             self.sendId = sendId
         }
 
         enum CodingKeys: String, CodingKey {
+            case cancel
             case sendId = "send_id"
         }
     }
@@ -3674,6 +3803,125 @@ public enum HubRPC {
 
         public init(result: UrlOpenResultResult) {
             self.result = result
+        }
+    }
+
+    public struct VolumeChannel: Codable, Hashable, Sendable {
+        /// app:* only: the application's binary or id, as the OS reports it.
+        public var app: String?
+        /// 0..1, the highest level this device allows on the channel (enforced by the device itself, even against its hardware keys; persisted there). 1 = no cap.
+        public var cap: Double
+        /// Icon hint: a freedesktop icon name for app:* on the tower, a hub icon name, or empty.
+        public var icon: String?
+        /// Stable channel id: main (always present), mic, ring, alarm, notification, call, or app:<key> where key is the app's stable name (lowercase application.id / binary, e.g. app:firefox); several streams of one app are one channel.
+        public var id: String
+        public var kind: VolumeChannelKind
+        /// What to show: the output device's name for main, the app's name for app:*.
+        public var label: String
+        /// 0..1, perceptual (what the OS slider shows: wpctl's cubic volume, macOS's scalar, Android's index/steps). Never above cap.
+        public var level: Double
+        public var muted: Bool
+        /// Number of discrete steps when the OS has them (Android stream index max); UIs snap level to k/steps. Absent = continuous.
+        public var steps: Int64?
+
+        public init(app: String? = nil, cap: Double, icon: String? = nil, id: String, kind: VolumeChannelKind, label: String, level: Double, muted: Bool, steps: Int64? = nil) {
+            self.app = app
+            self.cap = cap
+            self.icon = icon
+            self.id = id
+            self.kind = kind
+            self.label = label
+            self.level = level
+            self.muted = muted
+            self.steps = steps
+        }
+    }
+
+    public struct VolumeNotifyParams: Codable, Hashable, Sendable {
+        /// Channels that changed since the last notify (each published as volume.changed).
+        public var channels: [VolumeChannel]?
+        /// The sender's VolumeStatus.revision after these changes.
+        public var revision: Int64?
+        /// Whole status (published as volume.layout): sent first to a target and whenever channels or outputs change.
+        public var status: VolumeStatus?
+
+        public init(channels: [VolumeChannel]? = nil, revision: Int64? = nil, status: VolumeStatus? = nil) {
+            self.channels = channels
+            self.revision = revision
+            self.status = status
+        }
+    }
+
+    public struct VolumeNotifyResult: Codable, Hashable, Sendable {
+        /// Events published here.
+        public var published: Int64
+
+        public init(published: Int64) {
+            self.published = published
+        }
+    }
+
+    public struct VolumeOutput: Codable, Hashable, Sendable {
+        /// The current default output (exactly one when the list is not empty).
+        public var `default`: Bool
+        /// Opaque, stable while the device exists (the tower: the PipeWire node name).
+        public var id: String
+        public var kind: VolumeOutputKind
+        public var label: String
+
+        public init(`default`: Bool, id: String, kind: VolumeOutputKind, label: String) {
+            self.default = `default`
+            self.id = id
+            self.kind = kind
+            self.label = label
+        }
+    }
+
+    public struct VolumeOutputParams: Codable, Hashable, Sendable {
+        /// VolumeOutput.id.
+        public var id: String
+
+        public init(id: String) {
+            self.id = id
+        }
+    }
+
+    public struct VolumeSetParams: Codable, Hashable, Sendable {
+        /// 0..1, new cap (1 = remove the cap). Absent = unchanged.
+        public var cap: Double?
+        /// VolumeChannel.id.
+        public var channel: String
+        /// -1..1, relative to the current level (e.g. +step). Not with level. The result is kept within 0..cap.
+        public var delta: Double?
+        /// 0..1, absolute. Not with delta.
+        public var level: Double?
+        /// Absent = unchanged. (The spec's muted/toggle_mute booleans: an optional boolean can't tell false from absent in the generated Go types, so one enum carries all three.)
+        public var mute: VolumeSetParamsMute?
+
+        public init(cap: Double? = nil, channel: String, delta: Double? = nil, level: Double? = nil, mute: VolumeSetParamsMute? = nil) {
+            self.cap = cap
+            self.channel = channel
+            self.delta = delta
+            self.level = level
+            self.mute = mute
+        }
+    }
+
+    public struct VolumeStatus: Codable, Hashable, Sendable {
+        /// main first, then mic (when there is an input), then streams, then apps by label.
+        public var channels: [VolumeChannel]
+        /// Output devices the default can be switched to with volume.output. Empty where the OS decides (the phone).
+        public var outputs: [VolumeOutput]
+        /// Grows with every change this device sees; a UI drops an event or answer with a lower revision than one it already applied. Restarts from 1 when the app restarts.
+        public var revision: Int64
+        /// The device's preferred step for +/- (setting, default 0.05). Channels with steps snap instead.
+        public var step: Double
+
+        public init(channels: [VolumeChannel], outputs: [VolumeOutput], revision: Int64, step: Double) {
+            self.channels = channels
+            self.outputs = outputs
+            self.revision = revision
+            self.step = step
         }
     }
 

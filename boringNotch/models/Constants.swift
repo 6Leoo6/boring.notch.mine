@@ -220,6 +220,15 @@ extension Defaults.Keys {
     static let showTowerTab = Key<Bool>("showTowerTab", default: true)
     /// "Tower listening" in the closed notch while the tower dictates (hub D-169).
     static let showTowerDictation = Key<Bool>("showTowerDictation", default: true)
+    /// The Volume tab: the other devices' volume through the hub (hub docs/VOLUME.md).
+    static let showVolumeTab = Key<Bool>("showVolumeTab", default: true)
+    /// The volume HUD for changes other devices make to this Mac's volume.
+    static let showRemoteVolumeHUD = Key<Bool>("showRemoteVolumeHUD", default: true)
+    /// Volume caps per channel id (`main`, `mic`), 0...1; absent means no cap. Enforced by
+    /// `HubVolume` even against the volume keys.
+    static let hubVolumeCaps = Key<[String: Double]>("hubVolumeCaps", default: [:])
+    /// Devices told about this Mac's volume changes (`volume.notify`), comma-separated hub ids.
+    static let hubVolumeNotify = Key<String>("hubVolumeNotify", default: "tower,phone")
     /// Live activities from the other devices (transfers, battery, CI) in the closed notch (hub D-170).
     static let showLiveActivities = Key<Bool>("showLiveActivities", default: true)
     

@@ -990,6 +990,12 @@ struct Shelf: View {
                 Defaults.Toggle(key: .showTowerTab) {
                     Text("Show the Tower tab (wake the tower through the hub)")
                 }
+                Defaults.Toggle(key: .showVolumeTab) {
+                    Text("Show the Volume tab (your other devices' volume)")
+                }
+                Defaults.Toggle(key: .showRemoteVolumeHUD) {
+                    Text("Show the volume HUD when another device changes this Mac's volume")
+                }
                 Defaults.Toggle(key: .showTowerDictation) {
                     Text("Show when the tower is listening (dictation)")
                 }
